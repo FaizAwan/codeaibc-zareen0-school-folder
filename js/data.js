@@ -84,9 +84,20 @@ const SEED = {
     { id: 2, studentId: 2, term: "First Term", amount: 45000, status: "unpaid" },
     { id: 3, studentId: 3, term: "First Term", amount: 52000, status: "partial" }
   ],
+  /* payments spread across the last six months so the dashboard chart has real data */
   payments: [
     { id: 1, challanId: 1, amount: 45000, date: "2025-01-20", method: "bank transfer" },
-    { id: 2, challanId: 3, amount: 20000, date: "2025-01-22", method: "cash" }
+    { id: 2, challanId: 3, amount: 20000, date: "2025-01-22", method: "cash" },
+    { id: 3, challanId: 2, amount: 15000, date: "2025-02-10", method: "cash" },
+    { id: 4, challanId: 3, amount: 12000, date: "2025-02-18", method: "card" },
+    { id: 5, challanId: 1, amount: 30000, date: "2025-03-05", method: "bank transfer" },
+    { id: 6, challanId: 2, amount: 8000, date: "2025-03-14", method: "cash" },
+    { id: 7, challanId: 3, amount: 20000, date: "2025-04-02", method: "bank transfer" },
+    { id: 8, challanId: 1, amount: 25000, date: "2025-04-21", method: "card" },
+    { id: 9, challanId: 2, amount: 18000, date: "2025-05-09", method: "cash" },
+    { id: 10, challanId: 3, amount: 22000, date: "2025-05-19", method: "bank transfer" },
+    { id: 11, challanId: 1, amount: 35000, date: "2025-06-11", method: "bank transfer" },
+    { id: 12, challanId: 2, amount: 27000, date: "2025-06-24", method: "card" }
   ],
   scholarships: [
     { id: 1, studentId: 3, type: "Merit scholarship", percent: 25 },

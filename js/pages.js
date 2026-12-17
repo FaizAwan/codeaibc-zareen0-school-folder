@@ -20,7 +20,8 @@ function crudModule(key, title, columns, fields, roles) {
         view.append(h("h1", {}, title),
           h("p", { class: "panel-sub", style: "margin-bottom:16px" }, "Demo data — saved in this browser only."),
           renderTable({
-            columns, rows: all(key),
+            columns,
+            getRows: () => all(key),
             onAdd: () => formModal({ title: "Add " + title.replace(/s$/, ""), fields, onSave: rec => { insert(key, rec); refresh(); toast("Record added"); } }),
             onEdit: r => formModal({ title: "Edit record", fields, values: r, onSave: rec => { update(key, r.id, rec); refresh(); toast("Record updated"); } }),
             onDelete: r => remove(key, r.id)
@@ -47,20 +48,31 @@ const MODULES = {
       ];
       const kpiGrid = h("div", { class: "kpi-grid" },
         kpis.map(([l, v, n]) => h("div", { class: "kpi" }, h("p", { class: "kpi-label" }, l), h("p", { class: "kpi-value" }, String(v)), h("p", { class: "kpi-note" }, n))));
-      // simple CSS bar chart of collections per month
-      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"];
-      const vals = [45000, 20000, 32000, 15000, 28000, 38000];
+      // bar chart of collections per month, computed from real payments
+      const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const now = new Date();
+      const labels = [], vals = [];
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        labels.push(monthNames[d.getMonth()]);
+        vals.push(all("payments")
+          .filter(p => {
+            const pd = new Date(p.date + "T00:00:00");
+            return pd.getFullYear() === d.getFullYear() && pd.getMonth() === d.getMonth();
+          })
+          .reduce((s, p) => s + Number(p.amount), 0));
+      }
       const max = Math.max(...vals, 1);
       const chart = h("div", { class: "chart", role: "img", "aria-label": "Bar chart of fee collections per month" },
         vals.map((v, i) => h("div", { class: "chart-col" },
           h("div", { class: "chart-bar", style: "height:" + Math.round(v / max * 100) + "%" }, h("span", {}, money(v))),
-          h("span", { class: "chart-label" }, months[i]))));
+          h("span", { class: "chart-label" }, labels[i]))));
       view.append(
         h("h1", {}, "Dashboard"),
         h("p", { class: "panel-sub", style: "margin-bottom:16px" }, "Overview of the school today. Figures come from the demo data in this browser."),
         kpiGrid,
         h("div", { class: "panel" },
-          h("div", { class: "panel-head" }, h("h2", {}, "Fee collections by month"), h("p", { class: "panel-sub" }, "Demo data")),
+          h("div", { class: "panel-head" }, h("h2", {}, "Fee collections by month"), h("p", { class: "panel-sub" }, "Computed from recorded payments")),
           chart));
     }
   },
@@ -115,31 +127,70 @@ const MODULES = {
   timetable: {
     title: "Timetable", roles: ["admin", "teacher", "student", "parent"], icon: "M4 5h16M4 5v14M8 5v14M4 9h16M4 14h16",
     render(view) {
+      const canEdit = currentRole === "admin" || currentRole === "teacher";
+      const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+      const PERIODS = ["1", "2", "3", "4", "5"];
+      const ttFields = [
+        { name: "classId", label: "Class", type: "select", options: classOpts, required: true },
+        { name: "day", label: "Day", type: "select", options: DAYS.map(d => ({ value: d, label: d })), required: true },
+        { name: "period", label: "Period", type: "select", options: PERIODS.map(p => ({ value: p, label: "Period " + p })), required: true },
+        { name: "subject", label: "Subject", required: true },
+        { name: "teacherId", label: "Teacher", type: "select", options: teacherOpts, required: true }
+      ];
       const sel = h("select", { "aria-label": "Choose class" });
-      for (const c of all("classes")) sel.append(h("option", { value: c.id }, c.name));
       const grid = h("div", { class: "table-wrap" });
-      function draw() {
+      let draw;
+      const refresh = () => {
+        for (const c of all("classes")) { /* keep selection */ }
+        draw();
+      };
+      function editSlot(slot) {
+        formModal({
+          title: slot ? "Edit timetable slot" : "Add timetable slot",
+          fields: ttFields,
+          values: slot || { classId: Number(sel.value) },
+          onSave: rec => {
+            // one entry per class/day/period: replace any existing slot
+            const dup = all("timetable").find(t =>
+              t.classId === rec.classId && t.day === rec.day && t.period === rec.period && (!slot || t.id !== slot.id));
+            if (dup) remove("timetable", dup.id);
+            if (slot) { update("timetable", slot.id, rec); toast("Slot updated"); }
+            else { insert("timetable", rec); toast("Slot added"); }
+            refresh();
+          }
+        });
+      }
+      draw = () => {
         const cid = Number(sel.value);
-        const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
         grid.innerHTML = "";
         const g = h("div", { class: "tt-grid" });
         g.append(h("div", { class: "tt-cell head" }, "Period"));
-        for (const d of days) g.append(h("div", { class: "tt-cell head" }, d));
-        for (let p = 1; p <= 5; p++) {
+        for (const d of DAYS) g.append(h("div", { class: "tt-cell head" }, d));
+        for (const p of PERIODS) {
           g.append(h("div", { class: "tt-cell head" }, "P" + p));
-          for (const d of days) {
-            const slot = all("timetable").find(t => t.classId === cid && t.day === d && t.period === String(p));
+          for (const d of DAYS) {
+            const slot = all("timetable").find(t => t.classId === cid && t.day === d && t.period === p);
+            const label = slot ? slot.subject + " — " + nameOf("teachers", slot.teacherId) : "—";
             g.append(h("div", { class: "tt-cell" + (slot ? " filled" : "") },
-              slot ? slot.subject + " — " + nameOf("teachers", slot.teacherId) : "—"));
+              canEdit
+                ? h("button", { class: "tt-edit", "aria-label": (slot ? "Edit " : "Add ") + d + " period " + p, onclick: () => editSlot(slot) },
+                    h("span", {}, label),
+                    h("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, h("path", { d: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" })))
+                : label));
           }
         }
         grid.append(g);
-      }
+      };
+      for (const c of all("classes")) sel.append(h("option", { value: c.id }, c.name));
       sel.addEventListener("change", draw);
       view.append(h("h1", {}, "Timetable"),
-        h("p", { class: "panel-sub", style: "margin-bottom:16px" }, "Weekly period grid per class. Demo data."),
+        h("p", { class: "panel-sub", style: "margin-bottom:16px" },
+          canEdit ? "Weekly period grid per class. Click any cell to add or edit a slot." : "Weekly period grid per class. Read-only for this role."),
         h("div", { class: "panel" },
-          h("div", { class: "toolbar" }, h("div", { class: "search-box", style: "max-width:260px" }, sel)), grid));
+          h("div", { class: "toolbar" },
+            h("div", { class: "search-box", style: "max-width:260px" }, sel),
+            canEdit && h("button", { class: "btn", onclick: () => editSlot(null) }, "Add slot")),
+          grid));
       draw();
     }
   },
@@ -193,7 +244,6 @@ const MODULES = {
     title: "Result cards", roles: ["admin", "teacher", "student", "parent"], icon: "M7 3h7l5 5v13H7zM14 3v5h5",
     render(view) {
       const sel = h("select", { "aria-label": "Choose exam" });
-      for (const e of all("exams")) sel.append(h("option", { value: e.id }, e.name + " — " + nameOf("classes", e.classId)));
       const out = h("div", {});
       function draw() {
         out.innerHTML = "";
@@ -221,6 +271,7 @@ const MODULES = {
         }
       }
       sel.addEventListener("change", draw);
+      for (const e of all("exams")) sel.append(h("option", { value: e.id }, e.name + " — " + nameOf("classes", e.classId)));
       view.append(h("h1", {}, "Result cards"),
         h("p", { class: "panel-sub", style: "margin-bottom:16px" }, "Choose an exam to generate a result card per student."),
         h("div", { class: "panel" }, h("div", { class: "toolbar" }, h("div", { class: "search-box", style: "max-width:320px" }, sel)), out));

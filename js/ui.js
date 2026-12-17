@@ -42,7 +42,8 @@ function openModal(title, bodyEl) {
   return close;
 }
 
-/* form modal: fields = [{name,label,type,options?,required?}], values = existing record */
+/* form modal: fields = [{name,label,type,options?,required?}], values = existing record.
+   Select and number values are coerced to numbers so IDs and scores compare consistently. */
 function formModal({ title, fields, values = {}, onSave }) {
   const form = h("form", { class: "form-grid" });
   const inputs = {};
@@ -59,7 +60,7 @@ function formModal({ title, fields, values = {}, onSave }) {
     } else {
       input = h("input", { id, name: f.name, type: f.type || "text" });
     }
-    if (values[f.name] !== undefined) input.value = values[f.name];
+    if (values[f.name] !== undefined && values[f.name] !== null) input.value = values[f.name];
     inputs[f.name] = input;
     form.append(h("div", { class: "field" }, h("label", { for: id }, f.label), input));
   }
@@ -72,8 +73,15 @@ function formModal({ title, fields, values = {}, onSave }) {
   form.addEventListener("submit", e => {
     e.preventDefault();
     const rec = {};
-    for (const f of fields) rec[f.name] = inputs[f.name].value.trim();
-    if (fields.some(f => f.required && !rec[f.name])) { err.textContent = "Please fill the required fields."; return; }
+    for (const f of fields) {
+      let v = inputs[f.name].value.trim();
+      if (f.type === "select" || f.type === "number") v = Number(v);
+      rec[f.name] = v;
+    }
+    if (fields.some(f => f.required && (rec[f.name] === "" || rec[f.name] === null || (f.type === "number" && isNaN(rec[f.name]))))) {
+      err.textContent = "Please fill the required fields.";
+      return;
+    }
     onSave(rec);
     close();
   });
@@ -87,13 +95,16 @@ function confirmDialog(message, onYes) {
       h("button", { type: "button", class: "btn btn-danger", onclick: () => { close(); onYes(); } }, "Delete"))));
 }
 
-/* ---- generic table ---- */
-function renderTable({ columns, rows, searchPlaceholder, onAdd, onEdit, onDelete, addLabel }) {
+/* ---- generic table ----
+   getRows(): function returning the current rows (called on every draw so the
+   table stays fresh after inserts/updates/deletes). */
+function renderTable({ columns, getRows, searchPlaceholder, onAdd, onEdit, onDelete, addLabel }) {
   const term = h("input", { type: "search", placeholder: searchPlaceholder || "Search…", "aria-label": "Search records" });
   const tbody = h("tbody");
   const count = h("p", { class: "panel-sub" });
 
   function draw() {
+    const rows = getRows();
     const q = term.value.trim().toLowerCase();
     const list = q ? rows.filter(r => columns.some(c => String(r[c.key] ?? "").toLowerCase().includes(q))) : rows;
     tbody.innerHTML = "";
